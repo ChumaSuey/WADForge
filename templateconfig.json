@@ -1,5 +1,8 @@
 {
     "workspace_dir": ".",
     "export_format": "bmp",
-    "last_wad_path": ""
+    "last_wad_path": "",
+    "wad_texture_order": "alphabetical",
+    "workspace_order": "alphabetical",
+    "wad_format": "WAD2"
 }

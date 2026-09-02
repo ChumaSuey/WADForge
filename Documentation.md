@@ -95,6 +95,7 @@ The four buttons below the preview are **context-aware**. They appear or hide ba
 | Button     | Action |
 |------------|--------|
 | Rename File | Renames the file on disk (preserves extension) |
+| Duplicate | Copies the file to a new filename (auto-suggests "X - Copy.ext" or "X - Copy (2).ext") |
 | Delete from Disk | Deletes the file from the workspace folder (with confirmation) |
 
 ### Multiple Workspace Files Selected
@@ -153,6 +154,8 @@ Warnings (yellow) don't block packing. Errors (red) and conflicts (red) do.
 5. Click **Pack Selected Textures**.
 6. The progress bar shows compilation status. Each image is compiled into a 4-level mipmapped MipTex lump with proper palette handling.
 
+If a selected texture's name already exists in the WAD, a dialog asks how to proceed: **Overwrite All** (replace the existing texture's data), **Skip Existing** (leave those textures untouched), or **Cancel** (abort the pack). The log distinguishes **"Added new texture"** from **"Updated existing texture"**.
+
 ---
 
 ## Exporting Textures
@@ -181,8 +184,9 @@ Select multiple WAD textures and click **Export Textures**. Choose a destination
 
 ## Renaming / Deleting
 
-- **Workspace side**: Rename and Delete operate on physical files on disk. Deleted files are **moved to the Recycle Bin** rather than permanently erased.
+- **Workspace side**: Rename, Duplicate, and Delete operate on physical files on disk. Deleted files are **moved to the Recycle Bin** rather than permanently erased. Previewing a file does **not** lock it — the preview loads an in-memory copy, so you can rename/delete it (or edit it externally) while it is selected.
 - **WAD side**: Rename and Delete operate on texture entries inside the loaded WAD archive. **WAD deletions are permanent** — confirmation dialogs make this clear.
+- **WAD inline rename**: Press **F2** or **double-click** a texture row in the Target WAD list to rename it in place (or use the **Rename Texture** button). **F2** on a workspace file opens the Rename File dialog.
 - All destructive operations show a confirmation dialog.
 - Button labels update dynamically to reflect what they act on ("Delete from Disk" vs "Delete from WAD").
 - **Delete key** triggers deletion for the currently selected texture (skipped when focus is in a text entry field).
@@ -198,6 +202,23 @@ Click **⚙ Settings** in the header bar to open the settings dialog.
 Choose **BMP** or **PNG** as the default format for:
 - **Bulk exports** — always uses this format
 - **Single exports** — the file dialog defaults to this format (you can still change it per-export)
+
+### Default WAD Format
+
+Choose **WAD2** or **WAD3** as the default format used when creating **new** WAD files (and the initial format shown when no WAD is loaded). Files you open are detected automatically, and the format dropdown always matches the loaded file's magic.
+
+### List Ordering
+
+Two dropdowns control how the texture lists are ordered after a rename:
+
+| Setting | Option | Effect |
+|---------|--------|--------|
+| Renamed workspace files at the end of the List | No — keep alphabetical | Workspace files are always sorted by name; renamed files slot into alphabetical position |
+| Renamed workspace files at the end of the List | Yes — move to end (Wally) | After renaming a workspace file, it is moved to the end of the list |
+| Renamed WAD textures at the end of the List | No — keep alphabetical | The WAD texture list is always sorted by name; renamed textures slot into alphabetical position |
+| Renamed WAD textures at the end of the List | Yes — move to end (Wally) | Renamed textures jump to the end of the list (Quake/GoldSrc lump order is meaningless, so this is safe) |
+
+Ordering is display-time only — the WAD file's physical lump layout is never reordered.
 
 ### Workspace
 
@@ -265,13 +286,19 @@ When packing textures in WAD2 mode, colors are automatically remapped to the Qua
 {
     "workspace_dir": ".",
     "export_format": "bmp",
-    "last_wad_path": ""
+    "last_wad_path": "",
+    "wad_texture_order": "alphabetical",
+    "workspace_order": "alphabetical",
+    "wad_format": "WAD2"
 }
 ```
 
 - **workspace_dir**: Default workspace folder path (auto-saved on Browse).
 - **export_format**: `"bmp"` or `"png"` — default export format.
 - **last_wad_path**: Path of the most recently opened or created WAD, used by the ⚡ Quick Load button.
+- **wad_texture_order**: `"alphabetical"` or `"end"` — how renamed WAD textures are ordered in the list (see List Ordering).
+- **workspace_order**: `"alphabetical"` or `"end"` — how renamed workspace files are ordered in the list (see List Ordering).
+- **wad_format**: `"WAD2"` or `"WAD3"` — default format for new WAD files (see Default WAD Format).
 
 If the file is missing or corrupted, sensible defaults are used and the app runs normally.
 
@@ -281,6 +308,7 @@ If the file is missing or corrupted, sensible defaults are used and the app runs
 
 - **Hover over any action button** to see a tooltip explaining what it does.
 - **F5** refreshes all panels (workspace, WAD contents, and preview).
+- **F2** renames the selected item (opens the inline editor for WAD textures, the Rename File dialog for workspace files).
 - **Delete key** deletes the currently selected texture/entry (not when focused on a text field).
 - **Ctrl + Mouse Wheel** zooms the preview canvas in/out.
 - **Ctrl + Button4 / Button5** zooms on Linux.

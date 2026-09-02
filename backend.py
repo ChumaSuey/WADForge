@@ -10,6 +10,7 @@ import os
 import json
 import hashlib
 import re
+import shutil
 from PIL import Image
 from send2trash import send2trash
 
@@ -23,13 +24,24 @@ def get_executable_dir():
     """Returns the absolute directory path where this script/executable resides."""
     return os.getcwd()
 
+DEFAULT_WAD_TEXTURE_ORDER = "alphabetical"
+DEFAULT_WORKSPACE_ORDER = "alphabetical"
+DEFAULT_WAD_FORMAT = "WAD2"
+
 def load_settings():
     """
     Loads config.json profile records.
     If corrupted or not found, falls back safely to executable directory by default.
     """
     default_dir = get_executable_dir()
-    default_settings = {"workspace_dir": default_dir, "export_format": "bmp", "last_wad_path": ""}
+    default_settings = {
+        "workspace_dir": default_dir,
+        "export_format": "bmp",
+        "last_wad_path": "",
+        "wad_texture_order": DEFAULT_WAD_TEXTURE_ORDER,
+        "workspace_order": DEFAULT_WORKSPACE_ORDER,
+        "wad_format": DEFAULT_WAD_FORMAT
+    }
     
     if not os.path.exists(CONFIG_FILE):
         return default_settings
@@ -39,26 +51,51 @@ def load_settings():
             data = json.load(f)
             if "workspace_dir" not in data or not data["workspace_dir"]:
                 data["workspace_dir"] = default_dir
+            else:
+                data["workspace_dir"] = os.path.normpath(data["workspace_dir"])
             if "export_format" not in data:
                 data["export_format"] = "bmp"
             if "last_wad_path" not in data:
                 data["last_wad_path"] = ""
+            if "wad_texture_order" not in data:
+                data["wad_texture_order"] = DEFAULT_WAD_TEXTURE_ORDER
+            if "workspace_order" not in data:
+                data["workspace_order"] = DEFAULT_WORKSPACE_ORDER
+            if "wad_format" not in data:
+                data["wad_format"] = DEFAULT_WAD_FORMAT
             return data
     except Exception:
         return default_settings
 
-def save_settings(workspace_dir, export_format="bmp", last_wad_path=None):
-    """Saves the target workspace folder path, export format, and optionally last WAD path into config.json."""
+def save_settings(workspace_dir, export_format="bmp", last_wad_path=None,
+                  wad_texture_order=None, workspace_order=None, wad_format=None):
+    """Saves preferences into config.json. Unspecified optional keys are preserved from the existing file."""
     try:
-        if last_wad_path is None and os.path.exists(CONFIG_FILE):
+        existing = {}
+        if os.path.exists(CONFIG_FILE):
             try:
                 with open(CONFIG_FILE, "r", encoding="utf-8") as f:
                     existing = json.load(f)
-                last_wad_path = existing.get("last_wad_path", "")
             except Exception:
-                last_wad_path = ""
+                existing = {}
 
-        data = {"workspace_dir": workspace_dir, "export_format": export_format, "last_wad_path": last_wad_path or ""}
+        if last_wad_path is None:
+            last_wad_path = existing.get("last_wad_path", "")
+        if wad_texture_order is None:
+            wad_texture_order = existing.get("wad_texture_order", DEFAULT_WAD_TEXTURE_ORDER)
+        if workspace_order is None:
+            workspace_order = existing.get("workspace_order", DEFAULT_WORKSPACE_ORDER)
+        if wad_format is None:
+            wad_format = existing.get("wad_format", DEFAULT_WAD_FORMAT)
+
+        data = {
+            "workspace_dir": os.path.normpath(workspace_dir),
+            "export_format": export_format,
+            "last_wad_path": last_wad_path or "",
+            "wad_texture_order": wad_texture_order,
+            "workspace_order": workspace_order,
+            "wad_format": wad_format
+        }
         with open(CONFIG_FILE, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=4, ensure_ascii=False)
         return True
@@ -68,7 +105,10 @@ def save_settings(workspace_dir, export_format="bmp", last_wad_path=None):
 def restore_default_settings():
     """Drops the active configurations and reverts settings safely back to defaults."""
     default_dir = get_executable_dir()
-    save_settings(default_dir, "bmp", last_wad_path="")
+    save_settings(default_dir, "bmp", last_wad_path="",
+                  wad_texture_order=DEFAULT_WAD_TEXTURE_ORDER,
+                  workspace_order=DEFAULT_WORKSPACE_ORDER,
+                  wad_format=DEFAULT_WAD_FORMAT)
     return default_dir
 
 # ----------------------------------------------------------------------
@@ -211,7 +251,7 @@ def analyze_liquid_texture_name(name):
     else:
         return "Water Liquid (Swimmable)"
 
-def scan_workspace_images(folder):
+def scan_workspace_images(folder, sort_alpha=False):
     """
     Scans workspace for compatible image files (BMP, PNG, TGA, PCX) and
     evaluates eligibility for texture packing. Checks resolution boundaries
@@ -282,6 +322,8 @@ def scan_workspace_images(folder):
         except Exception as e:
             detected.append({"filename": fname, "texname": texname, "path": fpath, "res": "0x0", "format": "Corrupted", "valid": False, "status": f"ERR: {str(e)[:60]}"})
             
+    if sort_alpha:
+        detected.sort(key=lambda d: d["filename"].lower())
     return detected, warnings
 
 # ----------------------------------------------------------------------
@@ -347,7 +389,7 @@ def decode_miptex_to_image(lump_data, wad_format):
     img.putpalette(QUAKE_PALETTE)
     return img
 
-def read_wad_contents(wad_path):
+def read_wad_contents(wad_path, sort_alpha=False):
     """Reads texture records from a target WAD file container archive map structure."""
     wad = WadFile.load(wad_path)
     entries_list = []
@@ -361,12 +403,20 @@ def read_wad_contents(wad_path):
             
         entries_list.append({"name": name, "res": res_str, "size": str(len(entry.data))})
         
+    if sort_alpha:
+        entries_list.sort(key=lambda e: e["name"].lower())
     return wad_format_str, entries_list
+
+def wad_entry_names(wad_path):
+    """Returns the set of lump/entry names currently stored inside a WAD file."""
+    wad = WadFile.load(wad_path)
+    return set(wad.entries.keys())
 
 def rename_workspace_file(folder, old_name, new_name):
     """Renames an image file inside the target workspace directory, preserving its extension."""
+    folder = os.path.normpath(folder)
     old_ext = os.path.splitext(old_name)[1]
-    if not new_name.lower().endswith(old_ext):
+    if not new_name.lower().endswith(old_ext.lower()):
         new_name += old_ext
     old_path = os.path.join(folder, old_name)
     new_path = os.path.join(folder, new_name)
@@ -377,12 +427,29 @@ def rename_workspace_file(folder, old_name, new_name):
     os.rename(old_path, new_path)
     return new_name
 
+def duplicate_workspace_file(folder, source_name, new_name):
+    """Copies an image file inside the target workspace directory to a new name, preserving its extension."""
+    folder = os.path.normpath(folder)
+    old_ext = os.path.splitext(source_name)[1]
+    if not new_name.lower().endswith(old_ext.lower()):
+        new_name += old_ext
+    old_path = os.path.join(folder, source_name)
+    new_path = os.path.join(folder, new_name)
+    if not os.path.exists(old_path):
+        raise FileNotFoundError("Source filesystem element target reference unavailable.")
+    if os.path.exists(new_path):
+        raise FileExistsError(f"An asset with target moniker identity '{new_name}' is already active.")
+    shutil.copy2(old_path, new_path)
+    return new_name
+
 def rename_wad_entry(wad_path, old_name, new_name):
     """Renames an existing texture lump inside an active WAD archive container."""
     new_cleaned = re.sub(r'[^a-zA-Z0-9_\-*{}#=+\[\]]', '', new_name).lower()[:15]
+    old_cleaned = old_name.lower()[:15]
     if not new_cleaned:
         raise ValueError("The provided texture name string resolved down to an empty key format.")
-        
+    if new_cleaned == old_cleaned:
+        return new_cleaned
     wad = WadFile.load(wad_path)
     if new_cleaned in wad.entries:
         raise ValueError(f"A texture labeled '{new_cleaned}' already occupies a slot inside this WAD container.")
@@ -397,7 +464,9 @@ def delete_workspace_files(folder, filenames):
     success_count = 0
     errors = []
     for fname in filenames:
-        fpath = os.path.join(folder, fname)
+        # Normalize separators: the legacy send2trash backend (GetShortPathNameW with the
+        # \\?\ prefix) fails on forward-slash paths with errno 3 (ERROR_PATH_NOT_FOUND).
+        fpath = os.path.normpath(os.path.join(folder, fname))
         try:
             if os.path.exists(fpath):
                 send2trash(fpath)
@@ -549,7 +618,8 @@ def compile_image_to_miptex(image_path, name, wad_format):
     return lump_data
 
 def pack_textures_to_wad(wad_path, to_pack, wad_format, progress_cb=None):
-    """Compiles and merges workspace collections safely directly into binary containers."""
+    """Compiles and merges workspace collections safely directly into binary containers.
+    Textures whose name already exists in the WAD overwrite the existing entry."""
     try:
         wad = WadFile.load(wad_path)
         wad.magic = wad_format.encode('ascii')
@@ -559,6 +629,7 @@ def pack_textures_to_wad(wad_path, to_pack, wad_format, progress_cb=None):
     type_byte = 0x43 if wad_format == "WAD3" else 0x44
     success_count = 0
     total = len(to_pack)
+    existing_names = set(wad.entries.keys())
     
     for i, info in enumerate(to_pack):
         if progress_cb:
@@ -571,10 +642,13 @@ def pack_textures_to_wad(wad_path, to_pack, wad_format, progress_cb=None):
                 
             lump_data = compile_image_to_miptex(info["path"], info["texname"], wad_format)
             entry = WadEntry(info["texname"], lump_data, type_byte=type_byte)
+            existed = entry.name in existing_names
             wad.add_entry(entry)
+            existing_names.add(entry.name)
             success_count += 1
             if progress_cb:
-                progress_cb(i + 1, total, f"Successfully compiled '{info['texname']}' ({info['res']})", "success")
+                verb = "Updated existing" if existed else "Added new"
+                progress_cb(i + 1, total, f"{verb} texture '{info['texname']}' ({info['res']})", "success")
         except Exception as e:
             if progress_cb:
                 progress_cb(i + 1, total, f"Failed to compile texture lump '{info['filename']}': {str(e)}", "error")

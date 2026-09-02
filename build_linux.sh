@@ -26,7 +26,7 @@ echo "Python: $(python3 --version)"
 
 # Install dependencies
 python3 -m pip install --upgrade pip
-python3 -m pip install Pillow pyinstaller
+python3 -m pip install Pillow pyinstaller send2trash
 
 # Build
 echo "Building WADForge for Linux..."
@@ -36,6 +36,7 @@ mkdir -p build_output
 python3 -m PyInstaller \
     --onefile \
     --name "WADForge" \
+    --collect-all send2trash \
     --distpath "build_output" \
     --workpath "build_temp" \
     --specpath "build_temp" \
