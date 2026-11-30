@@ -11,18 +11,29 @@ WADForge is a GUI tool for managing texture archives for GoldSrc (Half-Life) and
 ### Requirements
 
 - Python 3.9 or newer
-- Pillow (`pip install Pillow`)
-- send2trash (`pip install send2trash`)
+- Pillow 9.1+ (`pip install -r requirements.txt`)
+- send2trash (`pip install -r requirements.txt`)
 - tkinter (included with Python on Windows; `python3-tk` on Linux)
 
 ### Running
 
 ```bash
-pip install Pillow send2trash
+pip install -r requirements.txt
 python main.py
 ```
 
-On first launch, `config.json` is created automatically. See `templateconfig.json` for the expected format.
+Or run the prebuilt `WADForge.exe` (no Python required).
+
+Settings are stored in `%APPDATA%\WADForge\config.json` (on Linux/macOS: `~/WADForge/config.json`). The file is created on the
+first save; on first launch an older `config.json` next to the executable (if any) is
+migrated automatically. See `templateconfig.json` for the expected format. Set the
+`WADFORGE_CONFIG_DIR` environment variable to use a portable config folder.
+
+### Testing
+
+```bash
+python -m pytest tests -q
+```
 
 ---
 
@@ -30,7 +41,7 @@ On first launch, `config.json` is created automatically. See `templateconfig.jso
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
-│ WADForge — Quake/HL Texture Manager  [⌨ Hotkeys] [↔ Convert] [☰ Console] [⚙ Settings]│
+│ WADForge 0.9.0  [⌨ Hotkeys] [↔ Convert] [☰ Console] [⚙ Settings]│
 ├──────────────────────────────────────────────────────────────────┤
 │ Workspace Folder: [_____________] [Browse]                       │
 │ Target WAD File:  [_____________] [Select] [New] [Clear] [⚡]    │
@@ -43,8 +54,9 @@ On first launch, `config.json` is created automatically. See `templateconfig.jso
 │ │ ...        │ │ │ WALL01         │ │  │   zoom controls       │ │
 │ └────────────┘ │ │ ...            │ │  └───────────────────────┘ │
 │[Select] [Clear]│ └────────────────┘ │ [−] [Fit] [+] [1:1]  info │
-│                │                    │ [Rename] [Delete] [Export] │
-│                │                    │ [Replace]                  │
+│                │                    │ Name / Resolution / Source │
+│                │                    │ [Rename] [Duplicate]       │
+│                │                    │ [Delete] [Export] [Replace]│
 ├────────────────┴────────────────────┴────────────────────────────┤
 │ [Pack Selected Textures]  ████████████████░░░░░░░░░░ 60%         │
 ├──────────────────────────────────────────────────────────────────┤
@@ -52,7 +64,7 @@ On first launch, `config.json` is created automatically. See `templateconfig.jso
 └──────────────────────────────────────────────────────────────────┘
 ```
 
-The action buttons in the preview panel are **context-aware** — only buttons that apply to your current selection are shown. The **Convert Format** button lives in the header bar.
+The action buttons in the preview panel are **context-aware** — only buttons that apply to your current selection are shown. The always-visible context label above them says whether they act on disk or inside the open WAD. The **Convert Format** button lives in the header bar.
 
 ---
 
@@ -64,7 +76,7 @@ Shows all supported image files in your workspace folder. Columns: filename, tex
 
 - **Filter**: Type in the filter box to search by filename or texture name.
 - **Select All / Clear Selection**: Quick-select or deselect all workspace entries.
-- **Browse** button auto-saves your workspace path to `config.json`.
+- **Browse** button auto-saves your workspace path to your settings file.
 - **Validation status** is color-coded and centered (see [Status Messages](#status-messages)).
 
 ### Target WAD Textures (middle panel)
@@ -88,37 +100,37 @@ Displays the selected texture with:
 
 ## Action Buttons
 
-The four buttons below the preview are **context-aware**. They appear or hide based on what you have selected.
+The five buttons below the preview are **context-aware**. They appear or hide based on what you have selected; their short labels act on the item described by the context label above them.
 
 ### Single Workspace File Selected
 
 | Button     | Action |
 |------------|--------|
-| Rename File | Renames the file on disk (preserves extension) |
+| Rename | Renames the file on disk (preserves extension) |
 | Duplicate | Copies the file to a new filename (auto-suggests "X - Copy.ext" or "X - Copy (2).ext") |
-| Delete from Disk | Deletes the file from the workspace folder (with confirmation) |
+| Delete | Deletes the file from the workspace folder (with confirmation) |
 
 ### Multiple Workspace Files Selected
 
 | Button     | Action |
 |------------|--------|
-| Delete from Disk | Deletes all selected files from the workspace (with confirmation) |
+| Delete | Deletes all selected files from the workspace (with confirmation) |
 
 ### Single WAD Texture Selected
 
 | Button         | Action |
 |----------------|--------|
-| Rename Texture | Renames the texture entry inside the WAD (max 15 characters) |
-| Delete from WAD | Removes the texture lump from the WAD (with confirmation) |
-| Export Texture | Saves the decoded texture as BMP or PNG to a chosen location |
+| Rename | Renames the texture entry inside the WAD (max 15 characters) |
+| Delete | Removes the texture lump from the WAD (with confirmation) |
+| Export | Saves the decoded texture as BMP or PNG to a chosen location |
 | Replace | Opens a file dialog; replaces the texture's pixel data with an external image (must have the exact same dimensions — the dialog title shows the required size) |
 
 ### Multiple WAD Textures Selected
 
 | Button         | Action |
 |----------------|--------|
-| Delete from WAD | Removes multiple texture lumps from the WAD (with confirmation) |
-| Export Textures | Bulk-exports all selected textures to a chosen folder in your default format |
+| Delete | Removes multiple texture lumps from the WAD (with confirmation) |
+| Export | Bulk-exports all selected textures to a chosen folder in your default format |
 
 ### No Selection
 
@@ -137,11 +149,12 @@ The workspace panel's **Status** column validates each image before packing:
 | `WARN: Name truncated.` | Filename exceeded 15 chars, texname was trimmed |
 | `WARN: Texture over 512px.` | Dimensions > 512px (may impact performance) |
 | `CONFLICT: Duplicate of '{texname}'` | Two files resolve to the same 15-char texture name slot |
+| `ERR: Texture exceeds 4096px.` | Dimensions above the 4096 px safety limit |
 | `ERR: Dimensions not divisible by 16.` | Width or height not a multiple of 16 |
 | `ERR: Empty alpha key name.` | Filename filtered down to empty string |
 | `ERR: {message}` | Corrupted or unreadable image |
 
-Warnings (yellow) don't block packing. Errors (red) and conflicts (red) do.
+Warnings (yellow) don't block packing. Errors (red) and conflicts (yellow, blocked) do.
 
 ---
 
@@ -156,17 +169,22 @@ Warnings (yellow) don't block packing. Errors (red) and conflicts (red) do.
 
 If a selected texture's name already exists in the WAD, a dialog asks how to proceed: **Overwrite All** (replace the existing texture's data), **Skip Existing** (leave those textures untouched), or **Cancel** (abort the pack). The log distinguishes **"Added new texture"** from **"Updated existing texture"**.
 
+**Target safety.** WADForge never overwrites a file that is not a WAD. If the target
+exists but is corrupt/foreign, packing aborts with an error. If its real format differs
+from the dropdown, the dropdown is switched to match the file before packing. Every
+successful save writes atomically and keeps the previous file as `<name>.wad.bak`.
+
 ---
 
 ## Exporting Textures
 
 ### Single Export
 
-Select one WAD texture and click **Export Texture**. A file dialog lets you choose the location and format (BMP or PNG).
+Select one WAD texture and click **Export**. A file dialog lets you choose the location and format (BMP or PNG).
 
 ### Bulk Export
 
-Select multiple WAD textures and click **Export Textures**. Choose a destination folder — all textures are saved there in your default format (set in Settings).
+Select multiple WAD textures and click **Export**. Choose a destination folder — all textures are saved there in your default format (set in Settings). File names are sanitised (path separators are replaced) and existing files in the folder are overwritten.
 
 ---
 
@@ -185,11 +203,11 @@ Select multiple WAD textures and click **Export Textures**. Choose a destination
 ## Renaming / Deleting
 
 - **Workspace side**: Rename, Duplicate, and Delete operate on physical files on disk. Deleted files are **moved to the Recycle Bin** rather than permanently erased. Previewing a file does **not** lock it — the preview loads an in-memory copy, so you can rename/delete it (or edit it externally) while it is selected.
-- **WAD side**: Rename and Delete operate on texture entries inside the loaded WAD archive. **WAD deletions are permanent** — confirmation dialogs make this clear.
-- **WAD inline rename**: Press **F2** or **double-click** a texture row in the Target WAD list to rename it in place (or use the **Rename Texture** button). **F2** on a workspace file opens the Rename File dialog.
+- **WAD side**: Rename and Delete operate on texture entries inside the loaded WAD archive. **WAD deletions are permanent** — confirmation dialogs make this clear. A `.bak` copy of the previous WAD is kept next to it after every save.
+- **WAD inline rename**: Press **F2** or **double-click** a texture row in the Target WAD list to rename it in place (or use the **Rename** button). **F2** on a workspace file opens the Rename File dialog.
 - All destructive operations show a confirmation dialog.
-- Button labels update dynamically to reflect what they act on ("Delete from Disk" vs "Delete from WAD").
-- **Delete key** triggers deletion for the currently selected texture (skipped when focus is in a text entry field).
+- The context label above the buttons states whether they act on disk or inside the WAD.
+- **Delete key** triggers deletion for the currently selected texture, but never while the focus is in a text field, combobox or list box.
 
 ---
 
@@ -218,7 +236,10 @@ Two dropdowns control how the texture lists are ordered after a rename:
 | Renamed WAD textures at the end of the List | No — keep alphabetical | The WAD texture list is always sorted by name; renamed textures slot into alphabetical position |
 | Renamed WAD textures at the end of the List | Yes — move to end (Wally) | Renamed textures jump to the end of the list (Quake/GoldSrc lump order is meaningless, so this is safe) |
 
-Ordering is display-time only — the WAD file's physical lump layout is never reordered.
+Ordering is a display preference for the workspace list; the "move to end" placement is
+remembered for the session and survives refreshes. Renaming a WAD texture also moves that
+lump to the end of the file's directory table when it is saved, which is harmless because
+Quake/GoldSrc lump order is not significant.
 
 ### Workspace
 
@@ -228,7 +249,7 @@ Browse auto-saves your workspace folder path. The Settings dialog provides a **R
 
 The **⚡ Quick Load** button in the WAD row remembers the last WAD you opened or created and reloads it instantly. The Settings dialog provides a **Clear Quick WAD Loading** button to erase the stored path. Useful for clearing stale or moved files.
 
-Settings are persisted to `config.json` and survive restarts. Save failures are logged to the console.
+Settings are persisted to `%APPDATA%\WADForge\config.json` (atomically) and survive restarts. Save failures are logged to the console. Set `WADFORGE_CONFIG_DIR` to use a portable folder instead.
 
 ---
 
@@ -247,10 +268,10 @@ The console log is hidden by default for a cleaner interface. Click **☰ Consol
 
 The **↔ Convert** button in the header bar toggles between WAD2 and WAD3 for the loaded WAD:
 
-- **WAD2 → WAD3**: Appends a 256-color palette to each texture lump (placeholder gray ramp). Pixel data is untouched.
-- **WAD3 → WAD2**: Strips the palette from each texture lump. Pixel data is untouched.
-- **WAD2 → WAD3 → WAD2** is lossless — the file is byte-for-byte restored.
-- A confirmation dialog asks before saving, as the WAD file is overwritten.
+- **WAD2 → WAD3**: Each texture keeps its Quake palette indices and gets the standard Quake 256-colour palette embedded, so colours render correctly in GoldSrc.
+- **WAD3 → WAD2**: Each texture is decoded with its embedded palette, re-quantised to the Quake hardware palette, and rebuilt with fresh mipmaps. Some colour precision is lost because the Quake palette is smaller than a per-texture palette.
+- The conversion is **palette-correct, not byte-identical**: a WAD2 → WAD3 → WAD2 round-trip produces a valid, visually equivalent WAD but not the exact same bytes.
+- A confirmation dialog asks before saving, as the WAD file is overwritten (a `.bak` is kept).
 - If no WAD is loaded, a warning dialog reminds you to open one.
 
 ---
@@ -280,7 +301,12 @@ When packing textures in WAD2 mode, colors are automatically remapped to the Qua
 
 ## Configuration File
 
-`config.json` stores your preferences and is **auto-created** on first launch. See `templateconfig.json` for a clean reference. This file is git-ignored — each user has their own.
+`config.json` stores your preferences in `%APPDATA%\WADForge\config.json` (on Linux/macOS:
+`~/WADForge/config.json`; created on the first save). See `templateconfig.json` for a clean
+reference. Each user has their own; the file is git-ignored. Set `WADFORGE_CONFIG_DIR` to
+keep the config in a custom folder (for example next to the executable for a portable
+install). An older `config.json` next to the executable is migrated automatically on first
+launch.
 
 ```json
 {
@@ -304,6 +330,16 @@ If the file is missing or corrupted, sensible defaults are used and the app runs
 
 ---
 
+## Known Limitations
+
+- WAD2 textures always use the standard Quake palette; loading a custom palette file is not supported yet.
+- GoldSrc transparency (`{` textures / palette index 255) and source alpha channels are not written; alpha is flattened on import.
+- Power-of-two dimensions are not enforced (16-alignment is); textures above 512 px pack with a warning, up to 4096 px.
+- WADs containing duplicate lump names (some Wally output) are collapsed to one entry when loaded and re-saved.
+- One instance at a time is recommended; there is no file locking between concurrent instances.
+
+---
+
 ## Tips
 
 - **Hover over any action button** to see a tooltip explaining what it does.
@@ -312,10 +348,11 @@ If the file is missing or corrupted, sensible defaults are used and the app runs
 - **Delete key** deletes the currently selected texture/entry (not when focused on a text field).
 - **Ctrl + Mouse Wheel** zooms the preview canvas in/out.
 - **Ctrl + Button4 / Button5** zooms on Linux.
-- **Double-click** a workspace image to preview it.
+- **Double-click** a workspace image to open it in your system image viewer.
 - **⌨ Hotkeys** button in the header bar displays all keyboard shortcuts in a reference dialog.
 - **⚡ Quick Load** reloads the last WAD you worked on in one click; clear stale paths via Settings.
 - **Click the Fit button** in the zoom bar to re-fit the texture to the canvas at any time.
 - The **status column** warns you about naming conflicts, truncation, or resolution issues before packing.
 - WAD loaded status is shown in the **Target WAD Textures** title bar — e.g., "WAD2 loaded (12 textures)".
 - Use the **filter bar** in both panels to quickly find specific images or textures.
+- The previous version of a WAD is saved as `<name>.wad.bak`; rename it back if you need to undo a destructive operation.

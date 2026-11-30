@@ -1,4 +1,4 @@
-# WADForge
+# WADForge 0.9.0
 
 Texture packer & WAD editor for Quake 1 (WAD2) and GoldSrc/HL (WAD3).
 
@@ -15,7 +15,7 @@ Deepseek V4 Pro AI was used as an assistant in programming and documentation, wo
 - **Rename / Delete** textures — workspace deletions move files to the Recycle Bin; WAD texture deletions are permanent and require confirmation
 - **Keyboard shortcuts** — F5 to refresh all panels, Delete key for quick texture removal (when not focused on a text field); ⌨ Hotkeys button for full reference
 - **⚡ Quick Load** — one-click reload of the last WAD you worked on; automatically remembers your path
-- **Convert** between WAD2 and WAD3 formats (button in header bar)
+- **Convert** between WAD2 and WAD3 formats with palette-correct colours (header bar button)
 - **Texture preview** with zoom (Ctrl+Wheel), 1:1 toggle, clickable Fit, checkerboard alpha grid, and pixel coordinate info
 - **Search / filter** workspace images **and WAD textures** by name in real-time
 - **Context-aware action buttons** — only applicable buttons are shown based on selection type
@@ -23,41 +23,46 @@ Deepseek V4 Pro AI was used as an assistant in programming and documentation, wo
 - **Settings panel** for persistent export format preference (BMP/PNG) and workspace defaults
 - **Collapsible console log** with color-coded entries and toggle button
 - **Status validation** — warns on name truncation, dimension issues, and duplicate conflicts
-- Supports BMP, PNG, TGA, PCX, JPEG, GIF imports
+- Supports BMP, PNG, TGA, PCX, JPEG, GIF imports (indexed, RGB, RGBA, grayscale, 1-bit, 16-bit and CMYK sources)
 - Catppuccin Mocha dark theme
 - High DPI awareness for crisp rendering on Windows
-- Persistent settings via `config.json` (auto-saved on workspace browse)
+- Persistent settings in `%APPDATA%\WADForge\config.json` (auto-saved on workspace browse)
 
 ## Requirements
 
 - **Python 3.9+**
-- **Pillow (PIL)** — `pip install Pillow`
-- **send2trash** — `pip install send2trash` (safe workspace deletion)
+- **Pillow 9.1+** — `pip install -r requirements.txt`
+- **send2trash** — safe workspace deletion
 - **tkinter** — bundled with standard Python on Windows; on Linux install `python3-tk`
 
 ## Quick Start
 
 ```bash
-pip install Pillow send2trash
+pip install -r requirements.txt
 python main.py
 ```
 
-On first launch, `config.json` is created automatically. See `templateconfig.json` for the expected format.
+Or run the prebuilt `WADForge.exe` (no Python required).
+
+Settings live in `%APPDATA%\WADForge\config.json`. On first launch an older
+`config.json` next to the executable (if any) is migrated automatically. See
+`templateconfig.json` for the expected format. Set `WADFORGE_CONFIG_DIR` to use a
+portable config folder instead.
 
 ## Image of the Script
 
-<img width="1920" height="1020" alt="image" src="https://github.com/user-attachments/assets/3632a494-3406-46df-a8e9-47db6948ed4d" />
+<img width="1920" height="1020" alt="WADForge main window" src="https://github.com/user-attachments/assets/3632a494-3406-46df-a8e9-47db6948ed4d" />
 
 
 ## Usage
 
 1. Set a **workspace folder** where your source images live (Browse auto-saves your choice).
 2. **Select** or **Create** a target WAD file.
-3. Choose the **WAD Format** (WAD2 for Quake 1, WAD3 for Half-Life).
+3. Choose the **WAD Format** (WAD2 for Quake 1, WAD3 for Half-Life). WADForge always matches the format of an existing file and refuses to overwrite a non-WAD target.
 4. Select images in the workspace panel and click **Pack Selected Textures** to build them into the WAD.
 5. Browse textures in the **WAD panel** — use the filter bar to search, export, replace, rename, or delete as needed.
 6. Click **⚡ Quick Load** next to Clear to instantly reopen your last WAD.
-7. Use **↔ Convert** in the header bar to swap between WAD2 / WAD3 architecture.
+7. Use **↔ Convert** in the header bar to swap between WAD2 / WAD3. Colours are converted between the Quake palette and the embedded WAD3 palette.
 8. Click **⌨ Hotkeys** to see all keyboard shortcuts.
 9. Click **⚙ Settings** to change default export format, restore workspace defaults, or clear the quick-load path.
 10. Click **☰ Console** to toggle the log panel.
@@ -71,11 +76,27 @@ WADForge/
 ├── main.py              # Entry point — DPI awareness & Tk root
 ├── GUI.py               # All tkinter UI code (WADForgeApp class)
 ├── backend.py           # Core WAD I/O, mipmap compiler, business logic
+├── tests/               # pytest regression suite (backend + GUI smoke)
+├── assets/              # Application icon + Windows version resource
+├── build_windows.ps1    # Windows PyInstaller build + release zip
 ├── build_linux.sh       # Linux PyInstaller build script
+├── requirements.txt     # Pillow + send2trash
 ├── templateconfig.json  # Reference for config.json structure
+├── CHANGELOG.md
+├── LICENSE
 ├── .gitignore
 └── Documentation.md
 ```
+
+## Testing
+
+```bash
+python -m pytest tests -q
+```
+
+The suite covers WAD2/WAD3 round-trips, mip layout, every supported image mode,
+format conversion, malformed files, config handling and a tkinter smoke test
+(preview, layout, sorting, refresh selection, packing safety).
 
 ## Supported Games
 
@@ -84,6 +105,13 @@ WADForge/
 | WAD2   | idTech 2  | Quake, Hexen II                            |
 | WAD3   | GoldSrc   | Half-Life, Counter-Strike 1.6, Team Fortress Classic, Day of Defeat, Sven Co-op |
 
+## Known limitations
+
+- WAD2 textures use the standard Quake palette (custom palettes are not loaded yet).
+- GoldSrc transparency (`{` prefix / index 255) and alpha channels are not written yet.
+- PNG/BMP/TGA/PCX/JPEG/GIF imports are supported; exports are BMP/PNG.
+- Textures must be at least 16×16 and 16-aligned; over 512 px is allowed with a warning.
+
 ## License
 
-MIT
+MIT — see [LICENSE](LICENSE).

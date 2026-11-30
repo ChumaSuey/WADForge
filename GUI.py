@@ -10,12 +10,15 @@ from tkinter import ttk, filedialog, messagebox, simpledialog
 from tkinter.scrolledtext import ScrolledText
 import os
 import sys
-import struct
 import re
+import math
 import subprocess
 from PIL import Image, ImageTk
 
 import backend
+
+# Maximum pixels rendered in the preview canvas (prevents huge zoom allocations).
+MAX_PREVIEW_PIXELS = 16_000_000
 
 # List ordering preferences: config token -> user-facing combobox label
 ORDER_OPTIONS = {
@@ -75,7 +78,7 @@ class ToolTip:
 class WADForgeApp:
     def __init__(self, root):
         self.root = root
-        self.root.title("WADForge - Quake/HL Texture Manager")
+        self.root.title(f"WADForge {backend.VERSION} - Quake/HL Texture Manager")
         self.root.geometry("1100x700")
         self.root.minsize(950, 600)
         
@@ -98,6 +101,9 @@ class WADForgeApp:
         self.detected_images = [] # List of dicts representing files
         self.wad_entries = []       # Cached WAD entry list for filtering
         self.wad_contents = []  # List of dicts representing lumps
+
+        # Files renamed while "move to end" ordering is active (session order)
+        self._workspace_tail = []
 
         # Auto-refresh change detection state
         self._folder_snapshot = None
@@ -123,7 +129,7 @@ class WADForgeApp:
         self.refresh_all()
 
         # Start auto-refresh polling
-        self.root.after(2000, self._auto_refresh_tick)
+        self._auto_refresh_id = self.root.after(2000, self._auto_refresh_tick)
 
     def setup_styles(self):
         # Catppuccin Mocha-inspired theme
@@ -402,19 +408,96 @@ class WADForgeApp:
         self.tree_wad.bind("<F2>", self.on_wad_inline_rename)
         
         # Right Panel (Preview & Action Controls)
-        preview_panel = ttk.Frame(self.list_pane, style="Card.TFrame")
-        self.list_pane.add(preview_panel, weight=30)
-        
+        preview_panel = ttk.Frame(self.list_pane, style="Card.TFrame", width=380)
+        self.list_pane.add(preview_panel, weight=40)
+
         preview_header = ttk.Frame(preview_panel, style="Header.TFrame")
-        preview_header.pack(fill=tk.X, padx=5, pady=5)
-        
+        preview_header.pack(side=tk.TOP, fill=tk.X, padx=5, pady=5)
+
         preview_title = ttk.Label(preview_header, text="Texture Preview", style="Header.TLabel")
         preview_title.pack(side=tk.LEFT, pady=5)
-        
-        # Preview canvas with checkerboard background
+
+        # Fixed controls are packed from the BOTTOM first, so the expanding
+        # preview canvas can never starve them of space on short windows.
+        self.ops_frame = ttk.Frame(preview_panel, style="Card.TFrame")
+        self.ops_frame.pack(side=tk.BOTTOM, fill=tk.X, padx=5, pady=5)
+
+        self.source_context_label = ttk.Label(
+            self.ops_frame, text="Select an image to get started",
+            style="Card.TLabel", font=("Segoe UI", 8, "italic")
+        )
+        self.source_context_label.pack(anchor="w", padx=5, pady=(4, 2))
+
+        # Two compact rows of context-aware action buttons.
+        self.btn_row1 = ttk.Frame(self.ops_frame, style="Card.TFrame")
+        self.btn_row1.pack(fill=tk.X, padx=2, pady=(0, 2))
+        self.btn_row2 = ttk.Frame(self.ops_frame, style="Card.TFrame")
+        self.btn_row2.pack(fill=tk.X, padx=2, pady=(0, 4))
+
+        self.op_btn_rename = ttk.Button(self.btn_row1, text="Rename", command=self.on_op_rename, width=1)
+        ToolTip(self.op_btn_rename, "Rename the selected item")
+
+        self.op_btn_duplicate = ttk.Button(self.btn_row1, text="Duplicate", command=self.on_op_duplicate, width=1)
+        ToolTip(self.op_btn_duplicate, "Duplicate a workspace file to a new filename")
+
+        self.op_btn_delete = ttk.Button(self.btn_row2, text="Delete", command=self.on_op_delete, width=1)
+        ToolTip(self.op_btn_delete, "Delete the selected item(s) from disk or WAD")
+
+        self.op_btn_export = ttk.Button(self.btn_row1, text="Export", command=self.on_op_export, width=1)
+        ToolTip(self.op_btn_export, "Export selected WAD texture(s) to BMP/PNG")
+
+        self.op_btn_replace = ttk.Button(self.btn_row2, text="Replace", command=self.on_op_replace, width=1)
+        ToolTip(self.op_btn_replace, "Replace a WAD texture's pixel data with an external image (must match dimensions)")
+
+        # Metadata Frame
+        meta_frame = ttk.Frame(preview_panel, style="Card.TFrame")
+        meta_frame.pack(side=tk.BOTTOM, fill=tk.X, padx=5, pady=(5, 0))
+
+        self.meta_name_lbl = ttk.Label(meta_frame, text="Name: -", font=("Segoe UI", 9, "bold"), style="Card.TLabel")
+        self.meta_name_lbl.pack(anchor="w", padx=5, pady=1)
+
+        self.meta_res_lbl = ttk.Label(meta_frame, text="Resolution: -", style="Card.TLabel")
+        self.meta_res_lbl.pack(anchor="w", padx=5, pady=1)
+
+        self.meta_src_lbl = ttk.Label(meta_frame, text="Source: -", style="Card.TLabel")
+        self.meta_src_lbl.pack(anchor="w", padx=5, pady=1)
+
+        self.meta_info_lbl = ttk.Label(meta_frame, text="Format: -", style="Card.TLabel")
+        self.meta_info_lbl.pack(anchor="w", padx=5, pady=1)
+
+        # Zoom controls
+        zoom_frame = ttk.Frame(preview_panel, style="Card.TFrame")
+        zoom_frame.pack(side=tk.BOTTOM, fill=tk.X, padx=5, pady=(2, 0))
+
+        self.zoom_out_btn = ttk.Button(zoom_frame, text="−", width=3,
+                                        command=self.zoom_out, state=tk.DISABLED)
+        self.zoom_out_btn.pack(side=tk.LEFT, padx=1)
+
+        self.zoom_label = ttk.Button(zoom_frame, text="Fit", width=5,
+                                      command=self.zoom_fit, state=tk.DISABLED)
+        self.zoom_label.pack(side=tk.LEFT, padx=1)
+
+        self.zoom_in_btn = ttk.Button(zoom_frame, text="+", width=3,
+                                       command=self.zoom_in, state=tk.DISABLED)
+        self.zoom_in_btn.pack(side=tk.LEFT, padx=1)
+
+        self.zoom_fit_btn = ttk.Button(zoom_frame, text="1:1", width=3,
+                                        command=self.zoom_1to1, state=tk.DISABLED)
+        self.zoom_fit_btn.pack(side=tk.LEFT, padx=1)
+
+        self.pixel_info_lbl = ttk.Label(zoom_frame, text="", style="Card.TLabel",
+                                         font=("Segoe UI", 8))
+        self.pixel_info_lbl.pack(side=tk.RIGHT, padx=5)
+
+        self.zoom_hint_lbl = ttk.Label(zoom_frame, text="Ctrl+Wheel to zoom",
+                                        style="Card.TLabel", font=("Segoe UI", 8))
+        self.zoom_hint_lbl.pack(side=tk.RIGHT, padx=5)
+        self.zoom_hint_lbl.pack_forget()
+
+        # Preview canvas (expands into whatever space is left)
         self.preview_frame = ttk.Frame(preview_panel, style="Card.TFrame")
         self.preview_frame.pack(fill=tk.BOTH, expand=True, padx=5, pady=(5, 0))
-        
+
         self.preview_canvas = tk.Canvas(
             self.preview_frame, bg="#181825", highlightthickness=0,
             bd=0, cursor="crosshair"
@@ -427,7 +510,7 @@ class WADForgeApp:
         self.preview_canvas.bind("<Control-Button-5>", lambda e: self.zoom_out())
         self.root.bind("<F5>", lambda e: self.refresh_all())
         self.root.bind("<Delete>", self._on_delete_key)
-        
+
         self._canvas_placeholder = self.preview_canvas.create_text(
             200, 100, text="Select an image\nto preview",
             fill=self.colors["subtext"],
@@ -435,86 +518,7 @@ class WADForgeApp:
             anchor="center",
             tags=("placeholder",)
         )
-        
-        # Zoom controls
-        zoom_frame = ttk.Frame(preview_panel, style="Card.TFrame")
-        zoom_frame.pack(fill=tk.X, padx=5, pady=(2, 0))
-        
-        self.zoom_out_btn = ttk.Button(zoom_frame, text="−", width=3,
-                                        command=self.zoom_out, state=tk.DISABLED)
-        self.zoom_out_btn.pack(side=tk.LEFT, padx=1)
-        
-        self.zoom_label = ttk.Button(zoom_frame, text="Fit", width=5,
-                                      command=self.zoom_fit, state=tk.DISABLED)
-        self.zoom_label.pack(side=tk.LEFT, padx=1)
-        
-        self.zoom_in_btn = ttk.Button(zoom_frame, text="+", width=3,
-                                       command=self.zoom_in, state=tk.DISABLED)
-        self.zoom_in_btn.pack(side=tk.LEFT, padx=1)
-        
-        self.zoom_fit_btn = ttk.Button(zoom_frame, text="1:1", width=3,
-                                        command=self.zoom_1to1, state=tk.DISABLED)
-        self.zoom_fit_btn.pack(side=tk.LEFT, padx=1)
-        
-        self.pixel_info_lbl = ttk.Label(zoom_frame, text="", style="Card.TLabel",
-                                         font=("Segoe UI", 8))
-        self.pixel_info_lbl.pack(side=tk.RIGHT, padx=5)
 
-        self.zoom_hint_lbl = ttk.Label(zoom_frame, text="Ctrl+Wheel to zoom",
-                                        style="Card.TLabel", font=("Segoe UI", 8))
-        self.zoom_hint_lbl.pack(side=tk.RIGHT, padx=5)
-        self.zoom_hint_lbl.pack_forget()
-        
-        # Metadata Frame
-        meta_frame = ttk.Frame(preview_panel, style="Card.TFrame")
-        meta_frame.pack(fill=tk.X, padx=5, pady=(5, 0))
-        
-        self.meta_name_lbl = ttk.Label(meta_frame, text="Name: -", font=("Segoe UI", 9, "bold"), style="Card.TLabel")
-        self.meta_name_lbl.pack(anchor="w", padx=5, pady=1)
-        
-        self.meta_res_lbl = ttk.Label(meta_frame, text="Resolution: -", style="Card.TLabel")
-        self.meta_res_lbl.pack(anchor="w", padx=5, pady=1)
-        
-        self.meta_src_lbl = ttk.Label(meta_frame, text="Source: -", style="Card.TLabel")
-        self.meta_src_lbl.pack(anchor="w", padx=5, pady=1)
-        
-        self.meta_info_lbl = ttk.Label(meta_frame, text="Format: -", style="Card.TLabel")
-        self.meta_info_lbl.pack(anchor="w", padx=5, pady=1)
-        
-        # Action Buttons — restructured with clear context labels
-        self.ops_frame = ttk.Frame(preview_panel, style="Card.TFrame")
-        self.ops_frame.pack(fill=tk.X, padx=5, pady=5)
-        
-        self.source_context_label = ttk.Label(
-            self.ops_frame, text="Select an image to get started",
-            style="Card.TLabel", font=("Segoe UI", 8, "italic")
-        )
-        self.source_context_label.pack(anchor="w", padx=5, pady=(4, 2))
-        
-        # Single button row — context-aware enabled/disabled
-        btn_frame = ttk.Frame(self.ops_frame, style="Card.TFrame")
-        btn_frame.pack(fill=tk.X, padx=2, pady=(0, 4))
-        
-        self.op_btn_rename = ttk.Button(btn_frame, text="Rename", command=self.on_op_rename)
-        self.op_btn_rename.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=1)
-        ToolTip(self.op_btn_rename, "Rename the selected item")
-        
-        self.op_btn_duplicate = ttk.Button(btn_frame, text="Duplicate", command=self.on_op_duplicate)
-        self.op_btn_duplicate.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=1)
-        ToolTip(self.op_btn_duplicate, "Duplicate a workspace file to a new filename")
-        
-        self.op_btn_delete = ttk.Button(btn_frame, text="Delete", command=self.on_op_delete)
-        self.op_btn_delete.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=1)
-        ToolTip(self.op_btn_delete, "Delete the selected item(s) from disk or WAD")
-        
-        self.op_btn_export = ttk.Button(btn_frame, text="Export", command=self.on_op_export)
-        self.op_btn_export.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=1)
-        ToolTip(self.op_btn_export, "Export selected WAD texture(s) to BMP/PNG")
-        
-        self.op_btn_replace = ttk.Button(btn_frame, text="Replace", command=self.on_op_replace)
-        self.op_btn_replace.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=1)
-        ToolTip(self.op_btn_replace, "Replace a WAD texture's pixel data with an external image (must match dimensions)")
-        
         self._disable_all_op_buttons()
 
         # ----------------- Actions Panel -----------------
@@ -913,7 +917,7 @@ class WADForgeApp:
         snapshot = {}
         try:
             for fname in os.listdir(folder):
-                if fname.lower().endswith(('.bmp', '.png', '.tga', '.pcx', '.jpg', '.jpeg')):
+                if fname.lower().endswith(backend.SUPPORTED_IMAGE_EXTENSIONS):
                     try:
                         st = os.stat(os.path.join(folder, fname))
                         snapshot[fname] = (st.st_mtime_ns, st.st_size)
@@ -945,16 +949,18 @@ class WADForgeApp:
                     self.refresh_wad(quiet=True, preserve_search=True)
             except Exception:
                 pass
-        self.root.after(2000, self._auto_refresh_tick)
+        self._auto_refresh_id = self.root.after(2000, self._auto_refresh_tick)
 
     def refresh_images(self):
+        saved_selection = self._selected_filenames()
+
         # Clear list
         for item in self.tree_images.get_children():
             self.tree_images.delete(item)
-            
+
         self.detected_images = []
         folder = self.workspace_dir.get()
-        
+
         try:
             result = backend.scan_workspace_images(folder, sort_alpha=(self.workspace_order.get() == "alphabetical"))
         except FileNotFoundError as e:
@@ -965,21 +971,94 @@ class WADForgeApp:
             self.log(f"Failed to scan directory: {str(e)}", "error")
             self._folder_snapshot = self._compute_folder_snapshot()
             return
-        
-        if not result:
-            self.log("No valid image files found in workspace folder.", "warning")
-            self.selection_lbl.config(text="0 / 0 selected (0 valid)")
-            self._folder_snapshot = self._compute_folder_snapshot()
-            return
-        
+
         self.detected_images, warnings = result
-        
+        self._apply_workspace_tail_order()
+
         # Log any warnings from the scan
         for level, msg in warnings:
             self.log(msg, level)
-        
+
         self.filter_images()
+        self._restore_image_selection(saved_selection)
         self._folder_snapshot = self._compute_folder_snapshot()
+
+    def _selected_filenames(self):
+        names = []
+        for item in self.tree_images.selection():
+            vals = self.tree_images.item(item, "values")
+            if vals:
+                names.append(vals[0])
+        return names
+
+    def _selected_wad_names(self):
+        names = []
+        for item in self.tree_wad.selection():
+            vals = self.tree_wad.item(item, "values")
+            if vals:
+                names.append(vals[0])
+        return names
+
+    def _restore_image_selection(self, names):
+        if not names:
+            return
+        wanted = set(names)
+        restored = [item for item in self.tree_images.get_children()
+                    if (self.tree_images.item(item, "values") or [None])[0] in wanted]
+        if restored:
+            self.tree_images.selection_set(restored)
+            self.tree_images.see(restored[0])
+            self.on_image_selection_changed()
+
+    def _restore_wad_selection(self, names):
+        if not names:
+            return
+        wanted = set(names)
+        restored = [item for item in self.tree_wad.get_children()
+                    if (self.tree_wad.item(item, "values") or [None])[0] in wanted]
+        if restored:
+            self.tree_wad.selection_set(restored)
+            self.tree_wad.see(restored[0])
+            self.update_preview_from_selection()
+            self._update_pack_status()
+
+    def _select_image_by_filename(self, filename):
+        for item in self.tree_images.get_children():
+            vals = self.tree_images.item(item, "values")
+            if vals and vals[0] == filename:
+                self.tree_images.selection_set(item)
+                self.tree_images.see(item)
+                self.on_image_selection_changed()
+                return
+
+    def _select_wad_by_name(self, name):
+        for item in self.tree_wad.get_children():
+            vals = self.tree_wad.item(item, "values")
+            if vals and vals[0] == name:
+                self.tree_wad.selection_set(item)
+                self.tree_wad.see(item)
+                self.on_wad_selection_changed()
+                return
+
+    def _mark_workspace_tail(self, filename, old_name=None):
+        if old_name:
+            self._workspace_tail = [n for n in self._workspace_tail if n != old_name]
+        self._workspace_tail = [n for n in self._workspace_tail if n != filename]
+        self._workspace_tail.append(filename)
+
+    def _apply_workspace_tail_order(self):
+        """With 'move to end' ordering, keep renamed files at the end of the list
+        (the scanner otherwise falls back to arbitrary filesystem order)."""
+        if self.workspace_order.get() != "end":
+            self._workspace_tail = []
+            return
+        present = {d["filename"] for d in self.detected_images}
+        self._workspace_tail = [n for n in self._workspace_tail if n in present]
+        rank = {n: i for i, n in enumerate(self._workspace_tail)}
+        self.detected_images.sort(
+            key=lambda d: (1, rank[d["filename"]], "") if d["filename"] in rank
+            else (0, 0, d["filename"].lower())
+        )
 
     def filter_images(self):
         # Repopulate Treeview based on filter
@@ -1048,32 +1127,34 @@ class WADForgeApp:
 
     def refresh_wad(self, quiet=False, preserve_search=False):
         saved_query = self.wad_search_query.get() if preserve_search else ""
+        saved_selection = self._selected_wad_names()
         for item in self.tree_wad.get_children():
             self.tree_wad.delete(item)
         self.wad_entries = []
         self.wad_search_query.set(saved_query)
-        
+
         target = self.target_wad_path.get()
         if not target:
             self.wad_title.config(text="Target WAD Textures — No WAD Loaded")
             self._wad_snapshot = self._compute_wad_snapshot()
             return
-            
+
         if not os.path.exists(target):
             self.wad_title.config(text="Target WAD Textures — File Not Found")
             self._wad_snapshot = self._compute_wad_snapshot()
             return
-            
+
         if not quiet:
             self.log(f"Reading target WAD file: {os.path.basename(target)}", "info")
         try:
             loaded_format, entries_list = backend.read_wad_contents(target, sort_alpha=(self.wad_texture_order.get() == "alphabetical"))
-            
+
             self.wad_format.set(loaded_format)
             self.wad_title.config(text=f"Target WAD Textures — {loaded_format} loaded ({len(entries_list)} textures)")
             self.wad_entries = entries_list
             self.filter_wad()
-                
+            self._restore_wad_selection(saved_selection)
+
         except Exception as e:
             self.wad_title.config(text="Target WAD Textures — Error Reading File")
             self.log(f"Error loading target WAD: {str(e)}", "error")
@@ -1122,42 +1203,43 @@ class WADForgeApp:
 
         if source == "workspace":
             self.source_context_label.config(
-                text=f"▸ Workspace File{plural} selected — Rename, Duplicate & Delete operate on disk",
+                text=f"▸ Workspace file{plural} selected — Rename, Duplicate & Delete operate on disk",
                 foreground=colors["primary"]
             )
-            self.op_btn_rename.config(text="Rename File")
+            self.op_btn_rename.config(text="Rename")
             self._pack_btn(self.op_btn_rename)
             self.op_btn_duplicate.config(text="Duplicate")
             self._pack_btn(self.op_btn_duplicate)
-            self.op_btn_delete.config(text="Delete from Disk")
+            self.op_btn_delete.config(text="Delete")
             self._pack_btn(self.op_btn_delete)
         elif source == "workspace_bulk":
             self.source_context_label.config(
-                text=f"▸ {count} Workspace Files selected — bulk delete only",
+                text=f"▸ {count} Workspace files selected — bulk delete only",
                 foreground=colors["primary"]
             )
-            self.op_btn_delete.config(text="Delete from Disk")
+            self.op_btn_delete.config(text="Delete")
             self._pack_btn(self.op_btn_delete)
         elif source == "wad":
             self.source_context_label.config(
-                text=f"▸ WAD Texture selected — operates inside the open WAD",
+                text="▸ WAD texture selected — operates inside the open WAD",
                 foreground=colors["accent"]
             )
-            self.op_btn_rename.config(text="Rename Texture")
+            self.op_btn_rename.config(text="Rename")
             self._pack_btn(self.op_btn_rename)
-            self.op_btn_delete.config(text="Delete from WAD")
+            self.op_btn_delete.config(text="Delete")
             self._pack_btn(self.op_btn_delete)
-            self.op_btn_export.config(text="Export Texture")
+            self.op_btn_export.config(text="Export")
             self._pack_btn(self.op_btn_export)
+            self.op_btn_replace.config(text="Replace")
             self._pack_btn(self.op_btn_replace)
         elif source == "wad_bulk":
             self.source_context_label.config(
-                text=f"▸ {count} WAD Textures selected — bulk export/delete inside WAD",
+                text=f"▸ {count} WAD textures selected — bulk export/delete inside WAD",
                 foreground=colors["accent"]
             )
-            self.op_btn_delete.config(text="Delete from WAD")
+            self.op_btn_delete.config(text="Delete")
             self._pack_btn(self.op_btn_delete)
-            self.op_btn_export.config(text="Export Textures")
+            self.op_btn_export.config(text="Export")
             self._pack_btn(self.op_btn_export)
         else:
             self.source_context_label.config(
@@ -1330,6 +1412,8 @@ class WADForgeApp:
                 if os.path.exists(full_path):
                     try:
                         with Image.open(full_path) as img:
+                            if img.size[0] * img.size[1] > 64_000_000:
+                                raise ValueError("Image is too large to preview.")
                             img.load()
                             # Store an in-memory copy so the file handle is released
                             # (otherwise Windows locks the file while it is previewed).
@@ -1443,6 +1527,12 @@ class WADForgeApp:
         if self.zoom_fit_enabled:
             self.zoom_level = min(cw / orig_w, ch / orig_h)
             self._update_zoom_label()
+        elif self.zoom_level > 0:
+            # Clamp huge zooms so the preview canvas cannot allocate enormous images.
+            max_zoom = math.sqrt(MAX_PREVIEW_PIXELS / float(orig_w * orig_h))
+            if self.zoom_level > max_zoom:
+                self.zoom_level = max(0.125, max_zoom)
+                self._update_zoom_label()
 
         scaled_w = int(orig_w * self.zoom_level)
         scaled_h = int(orig_h * self.zoom_level)
@@ -1450,9 +1540,9 @@ class WADForgeApp:
         if scaled_w < 1 or scaled_h < 1:
             return
 
-        display_img = img
-        if display_img.mode in ("P", "L"):
-            display_img = display_img.convert("RGBA")
+        # Normalise every source mode (RGB, CMYK, 1, I;16, ...) to RGBA so it can be
+        # used as a paste mask; Pillow rejects RGB/CMYK masks with "bad transparency mask".
+        display_img = img if img.mode == "RGBA" else img.convert("RGBA")
 
         resample = Image.Resampling.NEAREST if self.zoom_level >= 1.0 else Image.Resampling.BILINEAR
         scaled_img = display_img.resize((scaled_w, scaled_h), resample)
@@ -1486,21 +1576,10 @@ class WADForgeApp:
                 try:
                     final_name = backend.rename_workspace_file(self.workspace_dir.get(), name, new_name)
                     self.log(f"Renamed file '{name}' to '{final_name}'", "success")
-                    self.refresh_images()
-                    # In "end" mode, place the renamed file at the end of the list
                     if self.workspace_order.get() == "end":
-                        for i, info in enumerate(self.detected_images):
-                            if info["filename"] == final_name:
-                                self.detected_images.append(self.detected_images.pop(i))
-                                break
-                        self.filter_images()
-                    # Re-select renamed file
-                    for item in self.tree_images.get_children():
-                        vals = self.tree_images.item(item, "values")
-                        if vals and vals[0] == final_name:
-                            self.tree_images.selection_set(item)
-                            self.tree_images.see(item)
-                            break
+                        self._mark_workspace_tail(final_name, old_name=name)
+                    self.refresh_images()
+                    self._select_image_by_filename(final_name)
                 except FileNotFoundError:
                     return
                 except FileExistsError as e:
@@ -1536,21 +1615,10 @@ class WADForgeApp:
         try:
             final_name = backend.duplicate_workspace_file(folder, name, new_name)
             self.log(f"Duplicated '{name}' to '{final_name}'", "success")
-            self.refresh_images()
-            # In "end" mode, place the new file at the end of the list
             if self.workspace_order.get() == "end":
-                for i, info in enumerate(self.detected_images):
-                    if info["filename"] == final_name:
-                        self.detected_images.append(self.detected_images.pop(i))
-                        break
-                self.filter_images()
-            # Re-select duplicated file
-            for item in self.tree_images.get_children():
-                vals = self.tree_images.item(item, "values")
-                if vals and vals[0] == final_name:
-                    self.tree_images.selection_set(item)
-                    self.tree_images.see(item)
-                    break
+                self._mark_workspace_tail(final_name)
+            self.refresh_images()
+            self._select_image_by_filename(final_name)
         except FileExistsError as e:
             messagebox.showerror("Error", str(e), parent=self.root)
         except Exception as e:
@@ -1582,13 +1650,7 @@ class WADForgeApp:
             return False
         self.log(f"Renamed WAD texture '{old_name}' to '{final_name}'", "success")
         self.refresh_wad()
-        # Re-select renamed entry
-        for item in self.tree_wad.get_children():
-            vals = self.tree_wad.item(item, "values")
-            if vals and vals[0] == final_name:
-                self.tree_wad.selection_set(item)
-                self.tree_wad.see(item)
-                break
+        self._select_wad_by_name(final_name)
         return True
 
     def on_wad_inline_rename(self, event=None):
@@ -1644,8 +1706,15 @@ class WADForgeApp:
 
     def _on_delete_key(self, event):
         focused = self.root.focus_get()
-        if focused in (self.ws_entry, self.wad_path_entry, self.search_entry, self.wad_search_entry):
-            return
+        if focused is not None:
+            try:
+                widget_class = focused.winfo_class()
+            except tk.TclError:
+                widget_class = ""
+            # Never delete a texture while the user is typing in a field.
+            if widget_class in ("Entry", "TEntry", "Text", "TCombobox", "Combobox",
+                                "Spinbox", "TSpinbox", "Listbox"):
+                return
         if getattr(self, "_inline_edit_entry", None) is not None:
             return
         self.on_op_delete()
@@ -1730,7 +1799,7 @@ class WADForgeApp:
                 return
             filename = filedialog.asksaveasfilename(
                 initialdir=self.workspace_dir.get(),
-                initialfile=f"{name}.{ext}",
+                initialfile=f"{backend._safe_texture_filename(name)}.{ext}",
                 defaultextension=f".{ext}",
                 filetypes=[("BMP Files", "*.bmp"), ("PNG Files", "*.png"), ("All Files", "*.*")],
                 title="Export Texture",
@@ -1811,11 +1880,7 @@ class WADForgeApp:
                     backend.replace_wad_entry(target_path, name, image_path, self.wad_format.get())
                     self.log(f"Replaced texture '{name}' inside WAD with '{os.path.basename(image_path)}'", "success")
                     self.refresh_wad()
-                    for item in self.tree_wad.get_children():
-                        vals = self.tree_wad.item(item, "values")
-                        if vals and vals[0] == name:
-                            self.tree_wad.selection_set(item)
-                            break
+                    self._select_wad_by_name(name)
                 except ValueError as e:
                     messagebox.showerror("Invalid Size", str(e), parent=self.root)
                 except Exception as e:
@@ -1831,7 +1896,7 @@ class WADForgeApp:
         current_format = self.wad_format.get()
         target_format = "WAD3" if current_format == "WAD2" else "WAD2"
         
-        if messagebox.askyesno("Convert WAD Format", f"Are you sure you want to convert the open WAD from {current_format} to {target_format}?\nThis will re-save the WAD structure.", parent=self.root):
+        if messagebox.askyesno("Convert WAD Format", f"Are you sure you want to convert the open WAD from {current_format} to {target_format}?\n\nColours are converted between the Quake palette and each texture's embedded palette. The WAD file is rewritten.", parent=self.root):
             try:
                 modified = backend.convert_wad_format_file(target_path, current_format, target_format)
                 self.wad_format.set(target_format)
@@ -1891,18 +1956,39 @@ class WADForgeApp:
     def pack_textures(self):
         target_path = self.target_wad_path.get()
         if not target_path:
-            messagebox.showwarning("No WAD Selected", "Please select or create a WAD file before packing.")
+            messagebox.showwarning("No WAD Selected", "Please select or create a WAD file before packing.", parent=self.root)
             return
-            
+
+        # Never let a stale dropdown corrupt an existing WAD: align with the file's real magic.
+        if os.path.exists(target_path) and os.path.getsize(target_path) > 0:
+            try:
+                with open(target_path, "rb") as f:
+                    magic = f.read(4)
+            except OSError as e:
+                messagebox.showerror("Cannot Open Target", f"Could not read the target file:\n{e}", parent=self.root)
+                return
+            if magic not in (b"WAD2", b"WAD3"):
+                messagebox.showerror(
+                    "Invalid Target",
+                    "The target file is not a WAD2/WAD3 file.\n\n"
+                    "Choose an existing WAD or create a new one; WADForge will not overwrite other files.",
+                    parent=self.root,
+                )
+                return
+            file_format = magic.decode("ascii")
+            if file_format != self.wad_format.get():
+                self.wad_format.set(file_format)
+                self.log(f"Target WAD is {file_format}; switched the format dropdown to match.", "warning")
+
         selected_items = self.tree_images.selection()
-        
+
         # If nothing is selected, prompt to pack all valid files
         if not selected_items:
             valid_images = [b for b in self.detected_images if b["valid"]]
             if not valid_images:
-                messagebox.showerror("No Textures to Pack", "No valid image files were found in the workspace folder.")
+                messagebox.showerror("No Textures to Pack", "No valid image files were found in the workspace folder.", parent=self.root)
                 return
-            reply = messagebox.askyesno("Pack All Textures?", f"No specific textures selected. Do you want to pack all {len(valid_images)} valid textures?")
+            reply = messagebox.askyesno("Pack All Textures?", f"No specific textures selected. Do you want to pack all {len(valid_images)} valid textures?", parent=self.root)
             if not reply:
                 return
             to_pack = valid_images
@@ -1959,16 +2045,23 @@ class WADForgeApp:
                 self.pack_status_lbl.config(text=f"Packing... {current} / {total}")
             self.root.update_idletasks()
         
-        success_count = backend.pack_textures_to_wad(
-            target_path, to_pack, self.wad_format.get(), progress_cb
-        )
-        
+        try:
+            success_count = backend.pack_textures_to_wad(
+                target_path, to_pack, self.wad_format.get(), progress_cb
+            )
+        except Exception as e:
+            self.progress["value"] = 0
+            self.pack_status_lbl.config(text="Packing failed")
+            self.log(f"Packing failed: {str(e)}", "error")
+            messagebox.showerror("Packing Failed", f"Could not pack textures:\n{str(e)}", parent=self.root)
+            return
+
         if success_count > 0:
             self.log(f"WAD successfully packed! Added/Updated {success_count} textures.", "success")
-            messagebox.showinfo("Packing Complete", f"Successfully packed {success_count} textures to {os.path.basename(target_path)}")
+            messagebox.showinfo("Packing Complete", f"Successfully packed {success_count} textures to {os.path.basename(target_path)}", parent=self.root)
         else:
             self.log("No textures were successfully compiled.", "error")
-            messagebox.showwarning("Packing Failed", "No textures were compiled.")
+            messagebox.showwarning("Packing Failed", "No textures were compiled.", parent=self.root)
             
         self.progress["value"] = 0
         self.pack_status_lbl.config(text=f"Done  —  {success_count} textures packed")
@@ -1982,13 +2075,13 @@ class WADForgeApp:
         l = [(tree.set(k, col), k) for k in tree.get_children('')]
         
         def get_sort_key(item):
-            val = item[0]
+            val = str(item[0])
             if val.isdigit():
-                return int(val)
+                return (0, int(val), "")
             match = re.match(r'^(\d+)x(\d+)$', val)
             if match:
-                return int(match.group(1)) * int(match.group(2))
-            return val.lower()
+                return (0, int(match.group(1)) * int(match.group(2)), val)
+            return (1, 0, val.lower())
             
         l.sort(key=get_sort_key, reverse=reverse)
         

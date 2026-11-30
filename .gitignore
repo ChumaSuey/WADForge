@@ -2,3 +2,9 @@ __pycache__/
 *.pyc
 *.wad
 config.json
+build_output/
+build_temp/
+release/
+*.spec
+*.zip
+.pytest_cache/

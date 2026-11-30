@@ -4,6 +4,7 @@
 # Usage: chmod +x build_linux.sh && ./build_linux.sh
 
 set -e
+cd "$(dirname "$0")"
 
 echo "=== WADForge Linux Build ==="
 
@@ -26,7 +27,7 @@ echo "Python: $(python3 --version)"
 
 # Install dependencies
 python3 -m pip install --upgrade pip
-python3 -m pip install Pillow pyinstaller send2trash
+python3 -m pip install -r requirements.txt pyinstaller
 
 # Build
 echo "Building WADForge for Linux..."
@@ -35,12 +36,17 @@ mkdir -p build_output
 
 python3 -m PyInstaller \
     --onefile \
+    --windowed \
     --name "WADForge" \
+    --add-data "assets/wadforge.png:assets" \
+    --add-data "assets/wadforge.ico:assets" \
     --collect-all send2trash \
     --distpath "build_output" \
     --workpath "build_temp" \
     --specpath "build_temp" \
     main.py
+
+cp README.md LICENSE CHANGELOG.md build_output/
 
 # Cleanup
 rm -rf build_temp
