@@ -14,7 +14,8 @@ import shutil
 from PIL import Image
 from send2trash import send2trash
 
-VERSION = "0.9.0"
+VERSION = "2.0.0"
+__version__ = VERSION
 CONFIG_FILE = "config.json"
 APP_DIR_NAME = "WADForge"
 

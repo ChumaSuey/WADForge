@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.0.0 — 2026-12-01
+
+First stable 2.0 release, consolidating the 0.9.0 fix pass.
+
+### Changed
+
+- **Preview wheel zoom** is identical on Windows and Linux: Ctrl + wheel is the single
+  gesture (Linux/X11 delivers it as Button-4/Button-5) and is ignored when no image is
+  previewed, matching the Windows behaviour.
+- The Hotkeys dialog and `Documentation.md` list one cross-platform zoom shortcut
+  instead of separate Windows/Linux entries.
+
+### Notes
+
+- Version metadata (`backend.VERSION`, `__version__`, the Windows version resource and
+  the release zip name) now reads 2.0.0.
+
 ## 0.9.0 — first public release
 
 ### Fixed

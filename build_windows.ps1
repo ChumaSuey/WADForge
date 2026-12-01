@@ -6,7 +6,7 @@ $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 $Root = $PSScriptRoot
 
-$Version = "0.9.0"
+$Version = "2.0.0"
 
 Write-Host "=== WADForge Windows Build $Version ==="
 python --version

@@ -505,9 +505,15 @@ class WADForgeApp:
         self.preview_canvas.pack(fill=tk.BOTH, expand=True, padx=1, pady=1)
         self.preview_canvas.bind("<Configure>", self.on_preview_frame_resize)
         self.preview_canvas.bind("<Motion>", self.on_preview_motion)
+        # Wheel zoom: Windows delivers <Control-MouseWheel> (with event.delta);
+        # on Linux/X11 the wheel arrives as Button-4/Button-5 press events.
+        # Both paths are the same user gesture (Ctrl + wheel), so the Linux
+        # lambdas carry the same no-image guard as _on_mousewheel_zoom.
         self.preview_canvas.bind("<Control-MouseWheel>", self._on_mousewheel_zoom)
-        self.preview_canvas.bind("<Control-Button-4>", lambda e: self.zoom_in())
-        self.preview_canvas.bind("<Control-Button-5>", lambda e: self.zoom_out())
+        self.preview_canvas.bind("<Control-Button-4>",
+                                 lambda e: self.zoom_in() if self.current_preview_image else None)
+        self.preview_canvas.bind("<Control-Button-5>",
+                                 lambda e: self.zoom_out() if self.current_preview_image else None)
         self.root.bind("<F5>", lambda e: self.refresh_all())
         self.root.bind("<Delete>", self._on_delete_key)
 
@@ -717,8 +723,7 @@ class WADForgeApp:
             ("F5", "Refresh all panels"),
             ("F2", "Rename selected item\n(workspace file or WAD texture)"),
             ("Delete", "Delete selected texture\n(when focus not in a text field)"),
-            ("Ctrl + MouseWheel", "Zoom preview in/out"),
-            ("Ctrl + Button4 / Button5", "Zoom preview in/out (Linux)"),
+            ("Ctrl + MouseWheel", "Zoom preview in/out (Windows & Linux)"),
             ("Double-click", "Open image in system viewer (workspace) /\nrename texture in place (WAD)"),
         ]
 

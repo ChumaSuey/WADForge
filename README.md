@@ -1,4 +1,4 @@
-# WADForge 0.9.0
+# WADForge 2.0.0
 
 Texture packer & WAD editor for Quake 1 (WAD2) and GoldSrc/HL (WAD3).
 

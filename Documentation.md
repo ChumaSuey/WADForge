@@ -41,7 +41,7 @@ python -m pytest tests -q
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
-│ WADForge 0.9.0  [⌨ Hotkeys] [↔ Convert] [☰ Console] [⚙ Settings]│
+│ WADForge 2.0.0  [⌨ Hotkeys] [↔ Convert] [☰ Console] [⚙ Settings]│
 ├──────────────────────────────────────────────────────────────────┤
 │ Workspace Folder: [_____________] [Browse]                       │
 │ Target WAD File:  [_____________] [Select] [New] [Clear] [⚡]    │
@@ -346,8 +346,7 @@ If the file is missing or corrupted, sensible defaults are used and the app runs
 - **F5** refreshes all panels (workspace, WAD contents, and preview).
 - **F2** renames the selected item (opens the inline editor for WAD textures, the Rename File dialog for workspace files).
 - **Delete key** deletes the currently selected texture/entry (not when focused on a text field).
-- **Ctrl + Mouse Wheel** zooms the preview canvas in/out.
-- **Ctrl + Button4 / Button5** zooms on Linux.
+- **Ctrl + Mouse Wheel** zooms the preview canvas in/out — the same gesture on Windows and Linux. (On Linux/X11 the wheel arrives as Button-4/Button-5 press events, which WADForge binds as well, so nothing extra is required.)
 - **Double-click** a workspace image to open it in your system image viewer.
 - **⌨ Hotkeys** button in the header bar displays all keyboard shortcuts in a reference dialog.
 - **⚡ Quick Load** reloads the last WAD you worked on in one click; clear stale paths via Settings.
