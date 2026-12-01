@@ -1,4 +1,4 @@
-# WADForge V2.0
+# WADForge V2.0 (2.0.0)
 
 Texture packer & WAD editor for Quake 1 (WAD2) and GoldSrc/HL (WAD3).
 
@@ -52,6 +52,13 @@ portable config folder instead.
 ## Image of the Script
 
 <img width="1920" height="1020" alt="WADForge main window" src="https://github.com/user-attachments/assets/3632a494-3406-46df-a8e9-47db6948ed4d" />
+
+<img width="1920" height="1020" alt="image" src="https://github.com/user-attachments/assets/a1e407f0-ea05-4e90-a2c5-1636422e8c5d" />
+
+<img width="563" height="802" alt="image" src="https://github.com/user-attachments/assets/20e00f29-c86f-4784-a9e5-3f9e8383af5c" />
+
+<img width="533" height="406" alt="image" src="https://github.com/user-attachments/assets/e3b5254e-3694-4c59-88e2-b098c05ddb83" />
+
 
 
 ## Usage
