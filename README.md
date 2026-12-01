@@ -55,6 +55,10 @@ portable config folder instead.
 
 <img width="1920" height="1020" alt="image" src="https://github.com/user-attachments/assets/a1e407f0-ea05-4e90-a2c5-1636422e8c5d" />
 
+<img width="563" height="802" alt="image" src="https://github.com/user-attachments/assets/20e00f29-c86f-4784-a9e5-3f9e8383af5c" />
+
+<img width="533" height="406" alt="image" src="https://github.com/user-attachments/assets/e3b5254e-3694-4c59-88e2-b098c05ddb83" />
+
 
 
 ## Usage
