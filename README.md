@@ -2,9 +2,7 @@
 
 Texture packer & WAD editor for Quake 1 (WAD2) and GoldSrc/HL (WAD3).
 
-Made by Chuma ( collab with Nepta... Co-credit my dev team Absolute Quantum AQ ) 
-
-Deepseek V4 Pro AI was used as an assistant in programming and documentation, work manually verified.
+Made by Chuma ( collab with Nepta... Co-credit my dev team Absolute Quantum AQ special thanks to Dany) 
 
 ## Features
 
@@ -122,3 +120,8 @@ format conversion, malformed files, config handling and a tkinter smoke test
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+Deepseek V4.1 and GLM 5.3 AI were used as assistants in programming and documentation, work manually verified by Chuma / AQ.
+
+App manually tested with manual workflow test cases by Chuma.
+
