@@ -53,6 +53,9 @@ portable config folder instead.
 
 <img width="1920" height="1020" alt="WADForge main window" src="https://github.com/user-attachments/assets/3632a494-3406-46df-a8e9-47db6948ed4d" />
 
+<img width="1920" height="1020" alt="image" src="https://github.com/user-attachments/assets/a1e407f0-ea05-4e90-a2c5-1636422e8c5d" />
+
+
 
 ## Usage
 
