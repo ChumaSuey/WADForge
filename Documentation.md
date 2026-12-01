@@ -1,5 +1,7 @@
 # WADForge — Documentation
 
+**Version:** V2.0 (build 2.0.0)
+
 ## Overview
 
 WADForge is a GUI tool for managing texture archives for GoldSrc (Half-Life) and idTech 2 (Quake) engines. It lets you pack images into WAD files, extract textures from existing WADs, and perform operations like renaming, deleting, replacing, and format conversion.
@@ -41,7 +43,7 @@ python -m pytest tests -q
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
-│ WADForge 2.0.0  [⌨ Hotkeys] [↔ Convert] [☰ Console] [⚙ Settings]│
+│ WADForge V2.0   [⌨ Hotkeys] [↔ Convert] [☰ Console] [⚙ Settings]│
 ├──────────────────────────────────────────────────────────────────┤
 │ Workspace Folder: [_____________] [Browse]                       │
 │ Target WAD File:  [_____________] [Select] [New] [Clear] [⚡]    │

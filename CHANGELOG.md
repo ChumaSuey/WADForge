@@ -1,8 +1,8 @@
 # Changelog
 
-## 2.0.0 — 2026-12-01
+## V2.0 (2.0.0) — 2026-12-01
 
-First stable 2.0 release, consolidating the 0.9.0 fix pass.
+First stable V2.0 release, consolidating the 0.9.0 fix pass.
 
 ### Changed
 
@@ -14,8 +14,8 @@ First stable 2.0 release, consolidating the 0.9.0 fix pass.
 
 ### Notes
 
-- Version metadata (`backend.VERSION`, `__version__`, the Windows version resource and
-  the release zip name) now reads 2.0.0.
+- Build metadata (`backend.VERSION`, `__version__` and the Windows version resource)
+  reads 2.0.0; the public release is labelled **V2.0**.
 
 ## 0.9.0 — first public release
 
